@@ -7,7 +7,7 @@ const fs = require('fs');
 const ULFA_QUICKCHAT_LIBRARY = require('./ulfa-quickchat-library.js');
 
 // 2. إعدادات التطبيق
-app.setAppUserModelId("تطبيق ذَكِّرْ");
+app.setAppUserModelId("com.abdu015.thaker");
 let win;
 let tray = null;
 let isQuiting = false;
@@ -542,6 +542,7 @@ function createWindow(showAfterLoad = true) {
         return win;
     }
     win = new BrowserWindow({
+        icon: path.join(__dirname, 'icon.png'),
         width: 1100,
         height: 800,
         show: false,

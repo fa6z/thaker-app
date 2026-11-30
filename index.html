@@ -3278,11 +3278,21 @@
                         <div id="prayer-offsets-controls" class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-8"></div>
                         <div class="grid grid-cols-2 gap-4">
                             <button onclick="saveManualOffsets()" class="bg-primary text-white p-5 rounded-2xl font-black hover:opacity-90 transition-all shadow-lg shadow-primary/20">حفظ التعديلات</button>
-                            <button onclick="resetManualOffsets()" class="bg-white/5 text-slate-400 p-5 rounded-2xl font-black hover:bg-white/10 transition-all border border-white/10">استعادة الافتراضي</button>
+                            <button onclick="openResetPrayerTimesConfirm()" class="bg-white/5 text-slate-400 p-5 rounded-2xl font-black hover:bg-white/10 transition-all border border-white/10">إعادة تعيين المواقيت</button>
                         </div>
                     </div>
                 </div>
 
+                <div id="reset-prayer-times-confirm-modal" class="fixed inset-0 bg-black/80 backdrop-blur-md z-[10000] hidden flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="reset-prayer-times-confirm-title">
+                    <div class="bg-slate-900 border border-white/10 w-full max-w-xl rounded-[32px] p-8 shadow-2xl text-center">
+                        <h4 id="reset-prayer-times-confirm-title" class="text-xl font-black text-white mb-4">إعادة تعيين المواقيت</h4>
+                        <p class="text-slate-300 text-sm leading-7">هل أنت متأكد؟ سيُعاد جلب مواقيت الصلاة من الـAPI للموقع المحفوظ، وستُلغى التعديلات اليدوية.</p>
+                        <div class="grid grid-cols-2 gap-3 mt-6">
+                            <button onclick="resetManualOffsets()" class="bg-primary text-white p-4 rounded-2xl font-black hover:opacity-90 transition-all">نعم</button>
+                            <button onclick="closeResetPrayerTimesConfirm()" class="bg-white/5 text-slate-300 p-4 rounded-2xl font-black hover:bg-white/10 transition-all border border-white/10">إلغاء</button>
+                        </div>
+                    </div>
+                </div>
                 <div id="iqama-offsets-modal" class="fixed inset-0 bg-black/80 backdrop-blur-md z-[9999] hidden flex items-center justify-center p-4">
                     <div class="bg-slate-900 border border-white/10 w-full max-w-2xl rounded-[40px] p-8 md:p-10 shadow-2xl relative max-h-[90vh] overflow-y-auto">
                         <button onclick="closeIqamaOffsetsMenu()" class="absolute top-6 left-6 text-slate-500 hover:text-white transition-all"><i class="fas fa-times text-xl"></i></button>
@@ -3774,6 +3784,33 @@
         let selectedAyah = null;
         let currentCalendarDate = new Date();
 
+        function getPrayerDateKey(date = new Date(), timeZone = '') {
+            if (timeZone) {
+                try {
+                    const parts = new Intl.DateTimeFormat('en-CA', {
+                        timeZone, year: 'numeric', month: '2-digit', day: '2-digit'
+                    }).formatToParts(date);
+                    const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
+                    return `${values.year}-${values.month}-${values.day}`;
+                } catch (_) {}
+            }
+            return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+        }
+
+        function normalizePrayerDate(value) {
+            const text = String(value || '');
+            const dmy = text.match(/^(\d{1,2})-(\d{1,2})-(\d{4})$/);
+            if (dmy) return `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`;
+            const ymd = text.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+            return ymd ? text : '';
+        }
+
+        function isPrayerDataForToday(data) {
+            const apiDate = normalizePrayerDate(data?.date?.gregorian?.date);
+            const timeZone = data?.meta?.timezone || '';
+            return !!apiDate && apiDate === getPrayerDateKey(new Date(), timeZone);
+        }
+
         function restoreCachedPrayerTimings() {
             try {
                 const cached = readStoredObject('cached-prayer-data',null);
@@ -3782,7 +3819,7 @@
                 const savedLon = Number(localStorage.getItem('savedLon'));
                 if (!Number.isFinite(savedLat) || !Number.isFinite(savedLon) ||
                     Math.abs(Number(cached?.latitude)-savedLat) >= 0.0001 || Math.abs(Number(cached?.longitude)-savedLon) >= 0.0001) return false;
-                if (!timings || !['Fajr','Dhuhr','Asr','Maghrib','Isha'].every(key => /^\d{1,2}:\d{2}/.test(timings[key] || ''))) return false;
+                if (!timings || !['Fajr','Dhuhr','Asr','Maghrib','Isha'].every(key => /^\d{1,2}:\d{2}/.test(timings[key] || '')) || !isPrayerDataForToday(cached.data)) return false;
                 window.currentTimings = timings;
                 window.locationTimeZone = cached.data.meta?.timezone || window.locationTimeZone || '';
                 return true;
@@ -5296,7 +5333,8 @@
                             });
                         }
 
-			        let lastIqamaCounterMinute = -1;
+		        let lastIqamaCounterMinute = -1;
+                let lastPrayerRefreshMinute = -1;
 		        function updateClock() {
 			            const currentTime = new Date();
 			            let clockStr = currentTime.toLocaleTimeString('en-US', { hour12: true, hour: '2-digit', minute: '2-digit', second: '2-digit' });
@@ -5311,7 +5349,8 @@
                             }
                             
 	                        // تحديث بطاقات الصلاة كل دقيقة لضمان دقة عداد الإقامة
-	                        if (currentTime.getSeconds() === 0) {
+	                        if (iqamaMinute !== lastPrayerRefreshMinute) {
+                                    lastPrayerRefreshMinute = iqamaMinute;
 	                            const savedLat = localStorage.getItem('savedLat');
 	                            const savedLon = localStorage.getItem('savedLon');
 	                            const savedCity = localStorage.getItem('savedCity');
@@ -5321,7 +5360,8 @@
                                 const attemptedAt = Number(localStorage.getItem('prayer-timings-last-attempt')) || 0;
                                 const attemptResult = localStorage.getItem('prayer-timings-last-result');
                                 const refreshedDate = localStorage.getItem('prayer-timings-refreshed-date');
-                                const refreshDue = !refreshedAt || refreshedDate !== currentTime.toDateString() || nowMs - refreshedAt >= 6 * 60 * 60 * 1000;
+                                const currentPrayerDate = getPrayerDateKey(currentTime, window.locationTimeZone || '');
+                                const refreshDue = !refreshedAt || refreshedDate !== currentPrayerDate || nowMs - refreshedAt >= 6 * 60 * 60 * 1000;
                                 const retryReady = attemptResult === 'pending'
                                     ? nowMs - attemptedAt >= 60 * 1000
                                     : attemptResult !== 'failed' || nowMs - attemptedAt >= 30 * 60 * 1000;
@@ -5465,17 +5505,23 @@
 	                    fetchDataByCoords(localStorage.getItem('savedLat'), localStorage.getItem('savedLon'), localStorage.getItem('savedCity'), localStorage.getItem('savedCountry'), true);
 	                }
 
-                function resetManualOffsets() {
-                    if (confirm('هل تريد استعادة مواقيت الصلاة الافتراضية؟')) {
-                        localStorage.removeItem('prayer-manual-offsets');
-                        localStorage.removeItem('prayer-manual-offsets-v2');
-                        initOffsetsUI();
-                        renderCustomAlerts();
-                        fetchDataByCoords(localStorage.getItem('savedLat'), localStorage.getItem('savedLon'), localStorage.getItem('savedCity'), localStorage.getItem('savedCountry'), true);
-                        showToast("تمت استعادة المواقيت الافتراضية");
-                    }
+                function openResetPrayerTimesConfirm() {
+                    document.getElementById('reset-prayer-times-confirm-modal')?.classList.remove('hidden');
                 }
 
+                function closeResetPrayerTimesConfirm() {
+                    document.getElementById('reset-prayer-times-confirm-modal')?.classList.add('hidden');
+                }
+
+                function resetManualOffsets() {
+                    closeResetPrayerTimesConfirm();
+                    localStorage.removeItem('prayer-manual-offsets');
+                    localStorage.removeItem('prayer-manual-offsets-v2');
+                    initOffsetsUI();
+                    renderCustomAlerts();
+                    fetchDataByCoords(localStorage.getItem('savedLat'), localStorage.getItem('savedLon'), localStorage.getItem('savedCity'), localStorage.getItem('savedCountry'), true);
+                    showToast('تمت إعادة تعيين المواقيت إلى مواقيت الـAPI');
+                }
                 function saveIqamaOffsets() {
                     const keys = ['Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'];
                     const offsets = {};
@@ -5934,24 +5980,27 @@
             const controller = new AbortController();
             const timeoutId = setTimeout(() => controller.abort(), 12000);
             try {
-                const response = await fetch(`https://api.aladhan.com/v1/timings/${Math.floor(Date.now()/1000)}?latitude=${latitude}&longitude=${longitude}&method=4`, {signal:controller.signal});
+                const isSaudiLocation = /(?:saudi arabia|السعودية|المملكة العربية السعودية)/i.test(String(country || ''));
+                const calculationMethod = isSaudiLocation ? '&method=4' : '';
+                const response = await fetch(`https://api.aladhan.com/v1/timings/${Math.floor(Date.now()/1000)}?latitude=${latitude}&longitude=${longitude}${calculationMethod}`, {signal:controller.signal});
                 if (!response.ok) throw new Error(`Prayer times request failed (${response.status})`);
                 const result = await response.json();
+                if (Number(result?.code) !== 200 || !result?.data) throw new Error('Prayer times provider returned an invalid response');
                 const timings = result?.data?.timings;
-                if (!timings || !['Fajr','Dhuhr','Asr','Maghrib','Isha'].every(key => /^\d{1,2}:\d{2}/.test(timings[key] || ''))) {
+                if (!timings || !['Fajr','Dhuhr','Asr','Maghrib','Isha'].every(key => /^\d{1,2}:\d{2}/.test(timings[key] || '')) || !isPrayerDataForToday(result.data)) {
                     throw new Error('Prayer times response is incomplete');
                 }
                 prayerData = result.data;
                 localStorage.setItem('cached-prayer-data', JSON.stringify({latitude, longitude, data:prayerData}));
                 localStorage.setItem('prayer-timings-refreshed-at', String(Date.now()));
-                localStorage.setItem('prayer-timings-refreshed-date', new Date().toDateString());
+                localStorage.setItem('prayer-timings-refreshed-date', normalizePrayerDate(prayerData.date.gregorian.date));
                 localStorage.setItem('prayer-timings-last-result', 'success');
             } catch (error) {
                 localStorage.setItem('prayer-timings-last-result', 'failed');
                 try {
                     const cached = readStoredObject('cached-prayer-data',null);
                     const sameLocation = cached && Math.abs(Number(cached.latitude)-latitude) < 0.0001 && Math.abs(Number(cached.longitude)-longitude) < 0.0001;
-                    if (sameLocation && cached.data?.timings) {
+                    if (sameLocation && cached.data?.timings && isPrayerDataForToday(cached.data)) {
                         prayerData = cached.data;
                         if (!isSilent) showToast('تعذر الاتصال؛ تم استخدام المواقيت المحفوظة لهذا الموقع', 'fa-cloud');
                     } else {
