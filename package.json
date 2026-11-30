@@ -1,7 +1,7 @@
 {
   "name": "thaker-app",
-  "version": "1.0.5",
-  "description": "تطبيق ذكر - مواقيت الصلاة وإشعارات ديسكورد",
+  "version": "1.0.8",
+  "description": "تطبيق ذكر - مواقيت الصلاة والأذكار",
   "author": "fa6z",
   "main": "main.js",
   "repository": {
@@ -10,17 +10,28 @@
   },
   "scripts": {
     "start": "electron .",
-    "dist": "electron-builder --win --publish always",
-    "build": "electron-builder --win"
+    "css:build": "tailwindcss -i ./tailwind.input.css -o ./tailwind.css --minify",
+    "dist": "npm run css:build && electron-builder --win --publish never",
+    "build": "npm run css:build && electron-builder --win dir --publish never"
   },
   "dependencies": {
     "discord.js": "^14.14.1",
-    "electron-updater": "^6.1.7",
-    "dotenv": "^16.4.5"
+    "dotenv": "^16.4.5",
+    "electron-updater": "^6.1.7"
   },
   "devDependencies": {
-    "electron": "^28.0.0",
-    "electron-builder": "^24.13.3"
+    "electron": "^42.1.0",
+    "electron-builder": "^26.8.1",
+    "tailwindcss": "^3.4.17"
+  },
+  "overrides": {
+    "@electron/universal": {
+      "minimatch": "^11.0.9"
+    },
+    "app-builder-lib": {
+      "@electron/universal": "3.0.6",
+      "minimatch": "^11.0.9"
+    }
   },
   "build": {
     "appId": "com.abdu015.thaker",
@@ -47,6 +58,7 @@
         }
       ],
       "icon": "icon.png",
+      "verifyUpdateCodeSignature": false,
       "publish": [
         "github"
       ]
@@ -60,11 +72,17 @@
     },
     "files": [
       "**/*",
+      "!musq/**",
+      "!notification-relay/**",
       "!dist/*",
       "!.env",
       "!.env.example",
+      "!**/.env*",
       "!README.md",
-      "!.gitignore"
+      "!.gitignore",
+      "!tailwind.config.js",
+      "!tailwind.input.css",
+      "!scripts/**"
     ]
   }
 }
